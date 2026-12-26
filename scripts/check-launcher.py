@@ -81,6 +81,7 @@ def check(template):
                     if program == 'claude':
                         assert exported['DISABLE_AUTOUPDATER'] == '1'
                         assert 'BUN_JSC_useJIT' not in exported
+                        assert exported['CLAUDE_IOS_SH'] == str(bootstrap / 'bin/sh')
                         credentials = bootstrap / 'var/lib/claude' / str(os.getuid())
                         assert exported['CLAUDE_SECURESTORAGE_CONFIG_DIR'] == str(credentials)
                         assert credentials.stat().st_mode & 0o777 == 0o700

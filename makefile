@@ -36,6 +36,8 @@ check: tooling
 	@python3 "$(ROOT_DIR)/scripts/check-launcher.py" "$(ROOT_DIR)/packaging/claude.launcher.sh"
 	@python3 "$(ROOT_DIR)/scripts/check-entrypoint.py"
 	@python3 "$(ROOT_DIR)/scripts/test-security-shim.py"
+	@python3 "$(ROOT_DIR)/scripts/test-url-handler-cleanup.py"
+	@python3 "$(ROOT_DIR)/scripts/test-iospaths-shim.py"
 	@for script in scripts/*.sh; do bash -n "$$script" || exit 1; done
 	@node --check scripts/patch-binary.mjs
 	@node --check scripts/patch-ordered-loads.mjs

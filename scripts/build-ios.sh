@@ -26,6 +26,7 @@ sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" -dynamiclib -O2 \
     "$root/shim/compat.c" "$root/shim/signals.c" "$root/shim/armv84.c" \
     "$root/shim/illegal.c" "$root/shim/execseg.c" "$root/shim/jit.c" \
+    "$root/shim/iospaths.c" \
     -framework CoreFoundation \
     -Wl,-install_name,@executable_path/s.dylib \
     -Wl,-compatibility_version,1.0 -Wl,-current_version,1.0 \
@@ -45,5 +46,9 @@ nm -gU "$payload/s.dylib" | grep -q ' T ___clear_cache$'
 nm -gU "$payload/s.dylib" | grep -q ' T _sigaction$'
 nm -gU "$payload/s.dylib" | grep -q ' T _pthread_jit_write_protect_np$'
 nm -gU "$payload/s.dylib" | grep -q ' T _mmap$'
+nm -gU "$payload/s.dylib" | grep -q ' T _posix_spawn$'
+nm -gU "$payload/s.dylib" | grep -q ' T _posix_spawnp$'
+nm -gU "$payload/s.dylib" | grep -q ' T _mkdir$'
+nm -gU "$payload/s.dylib" | grep -q ' T _mkdirat$'
 chmod 0755 "$payload/claude" "$payload/s.dylib" "$payload/entrypoint" "$payload/security"
 echo "built Claude Code $UPSTREAM_VERSION payload ($(du -sh "$payload" | cut -f1))"
