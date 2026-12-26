@@ -43,7 +43,7 @@ fi
 chmod 700 "$CLAUDE_SECURESTORAGE_CONFIG_DIR" || exit 1
 export CLAUDE_SECURESTORAGE_CONFIG_DIR
 
-PATH="$_og_prefix/usr/local/bin:$_og_prefix/usr/bin:$_og_prefix/bin:$_og_prefix/usr/sbin:$_og_prefix/sbin${PATH:+:$PATH}"
+PATH="$_og_prefix/usr/local/bin:$_og_prefix/usr/bin:$_og_prefix/bin:$_og_prefix/usr/sbin:$_og_prefix/sbin${PATH:+:$PATH}:$_og_prefix/usr/libexec/claude/bin"
 
 # Only translate bootstrap shell paths; a physical or custom SHELL stays intact.
 case "${SHELL:-}" in

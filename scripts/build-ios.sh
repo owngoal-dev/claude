@@ -24,7 +24,8 @@ node "$root/scripts/patch-ordered-loads.mjs" "$payload/claude"
 
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" -dynamiclib -O2 \
-    "$root/shim/compat.c" "$root/shim/signals.c" "$root/shim/armv84.c" "$root/shim/illegal.c" "$root/shim/jit.c" \
+    "$root/shim/compat.c" "$root/shim/signals.c" "$root/shim/armv84.c" \
+    "$root/shim/illegal.c" "$root/shim/execseg.c" "$root/shim/jit.c" \
     -framework CoreFoundation \
     -Wl,-install_name,@executable_path/s.dylib \
     -Wl,-compatibility_version,1.0 -Wl,-current_version,1.0 \
@@ -32,8 +33,11 @@ xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" -dynamiclib -O2 \
     -o "$payload/s.dylib"
 xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" \
     -O2 -Wall -Wextra -Werror "$root/packaging/claude.entrypoint.c" -o "$payload/entrypoint"
+xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" \
+    -O2 -Wall -Wextra -Werror "$root/packaging/claude-security.c" -o "$payload/security"
 
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$payload/claude")
+grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$payload/security")
 [[ "$(lipo -archs "$payload/claude")" == arm64 ]]
 otool -L "$payload/claude" | grep -q '@executable_path/s.dylib'
 nm -gU "$payload/s.dylib" | grep -q ' T _FSEventStreamCreate$'
@@ -41,5 +45,5 @@ nm -gU "$payload/s.dylib" | grep -q ' T ___clear_cache$'
 nm -gU "$payload/s.dylib" | grep -q ' T _sigaction$'
 nm -gU "$payload/s.dylib" | grep -q ' T _pthread_jit_write_protect_np$'
 nm -gU "$payload/s.dylib" | grep -q ' T _mmap$'
-chmod 0755 "$payload/claude" "$payload/s.dylib" "$payload/entrypoint"
+chmod 0755 "$payload/claude" "$payload/s.dylib" "$payload/entrypoint" "$payload/security"
 echo "built Claude Code $UPSTREAM_VERSION payload ($(du -sh "$payload" | cut -f1))"

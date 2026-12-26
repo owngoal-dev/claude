@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stddef.h>
@@ -88,6 +89,14 @@ __attribute__((constructor)) static void emulate_missing_instructions(void) {
         processor_has("hw.optional.arm.FEAT_SHA3") && processor_has("hw.optional.arm.FEAT_SHA512"))
         return;
     executable_base = (uintptr_t)_dyld_get_image_header(0);
+    uint32_t images = _dyld_image_count();
+    for (uint32_t i = 0; i < images; i++) {
+        const struct mach_header_64 *header = (const struct mach_header_64 *)_dyld_get_image_header(i);
+        if (header && header->magic == MH_MAGIC_64 && header->filetype == MH_EXECUTE) {
+            executable_base = (uintptr_t)header;
+            break;
+        }
+    }
     open_counts();
     shim_claim_signal(SIGILL, on_illegal_instruction);
 }

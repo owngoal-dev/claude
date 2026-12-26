@@ -8,11 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CLAIMS = 4 };
+enum { CLAIMS = 4, HANDLERS = 4 };
 
 struct claim {
     int number;
-    shim_fault_handler *handler;
+    shim_fault_handler *handlers[HANDLERS];
+    _Atomic int handler_count;
     _Atomic(struct sigaction *) program;
 };
 
@@ -37,8 +38,12 @@ static struct claim *claim_for(int number) {
 
 static void dispatch(int number, siginfo_t *information, void *context) {
     struct claim *claim = claim_for(number);
-    if (claim && claim->handler(information, context))
-        return;
+    if (claim) {
+        int count = atomic_load_explicit(&claim->handler_count, memory_order_acquire);
+        for (int index = 0; index < count; index++)
+            if (claim->handlers[index](information, context))
+                return;
+    }
     struct sigaction *action = claim ? atomic_load(&claim->program) : NULL;
     if (action && (uintptr_t)action->sa_handler > (uintptr_t)SIG_IGN) {
         if (action->sa_flags & SA_SIGINFO)
@@ -53,11 +58,23 @@ static void dispatch(int number, siginfo_t *information, void *context) {
 
 int shim_claim_signal(int number, shim_fault_handler *handler) {
     pthread_once(&resolved, resolve);
+    if (!system_sigaction)
+        return -1;
+    struct claim *existing = claim_for(number);
+    if (existing) {
+        int count = atomic_load(&existing->handler_count);
+        if (count >= HANDLERS)
+            return -1;
+        existing->handlers[count] = handler;
+        atomic_store_explicit(&existing->handler_count, count + 1, memory_order_release);
+        return 0;
+    }
     int index = atomic_load(&claimed);
-    if (!system_sigaction || index == CLAIMS || claim_for(number))
+    if (index == CLAIMS)
         return -1;
     claims[index].number = number;
-    claims[index].handler = handler;
+    claims[index].handlers[0] = handler;
+    atomic_store_explicit(&claims[index].handler_count, 1, memory_order_release);
     atomic_store(&claimed, index + 1);
     struct sigaction action = {.sa_sigaction = dispatch, .sa_flags = SA_SIGINFO | SA_ONSTACK};
     sigemptyset(&action.sa_mask);

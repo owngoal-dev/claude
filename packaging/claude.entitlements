@@ -16,5 +16,7 @@
 	<false/>
 	<key>com.apple.private.cs.debugger</key>
 	<true/>
+	<key>com.apple.developer.kernel.extended-virtual-addressing</key>
+	<true/>
 </dict>
 </plist>

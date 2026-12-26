@@ -8,7 +8,7 @@ root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 source "$root/configuration/upstream.env"
 package_id="${PACKAGE_ID:-wiki.qaq.claude}"
 
-[[ -x "$payload/claude" && -x "$payload/entrypoint" && -f "$payload/s.dylib" ]] || { echo "error: incomplete payload" >&2; exit 66; }
+[[ -x "$payload/claude" && -x "$payload/entrypoint" && -x "$payload/security" && -f "$payload/s.dylib" ]] || { echo "error: incomplete payload" >&2; exit 66; }
 [[ "$architecture" == iphoneos-arm64 || "$architecture" == iphoneos-arm64e ]] || { echo "error: bad architecture" >&2; exit 64; }
 [[ "$prefix" == /var/jb || -z "$prefix" ]] || { echo "error: bad prefix" >&2; exit 64; }
 case "$architecture:$prefix" in
@@ -16,7 +16,7 @@ iphoneos-arm64:/var/jb | iphoneos-arm64e:) ;;
 *) echo "error: architecture and install prefix name different bootstrap layouts" >&2; exit 64 ;;
 esac
 
-for tool in ldid dpkg-deb; do command -v "$tool" >/dev/null || { echo "error: $tool is required" >&2; exit 69; }; done
+for tool in ldid dpkg-deb codesign; do command -v "$tool" >/dev/null || { echo "error: $tool is required" >&2; exit 69; }; done
 
 staging="$(mktemp -d "${TMPDIR:-/tmp}/claude-deb.XXXXXX")"
 temporary="$(dirname "$output")/.$(basename "$output").tmp.$$"
@@ -27,29 +27,35 @@ libexec="$installed/usr/libexec/claude"
 entrypoint="$installed/usr/bin/claude"
 launcher="$libexec/launcher.sh"
 docs="$installed/usr/share/doc/claude"
-mkdir -p "$staging/DEBIAN" "$libexec" "$(dirname "$entrypoint")" "$docs" "$(dirname "$output")"
+mkdir -p "$staging/DEBIAN" "$libexec/bin" "$(dirname "$entrypoint")" "$docs" "$(dirname "$output")"
 mkdir -p "$installed/var/lib/claude"
 chmod 1777 "$installed/var/lib/claude"
 /usr/bin/ditto "$payload/claude" "$libexec/claude"
 /usr/bin/ditto "$payload/s.dylib" "$libexec/s.dylib"
+/usr/bin/ditto "$payload/security" "$libexec/bin/security"
 /usr/bin/ditto "$payload/entrypoint" "$entrypoint"
 /usr/bin/ditto "$payload/LICENSE.md" "$docs/LICENSE.md"
 /usr/bin/ditto "$payload/UPSTREAM-README.md" "$docs/README.md"
 /usr/bin/ditto "$payload/UPSTREAM-SHA256" "$docs/UPSTREAM-SHA256"
 sed -e "1s|^#!/bin/sh$|#!$prefix/bin/sh|" -e "s|@PREFIX@|$prefix|g" \
     "$root/packaging/claude.launcher.sh" >"$launcher"
-chmod 0755 "$launcher" "$entrypoint" "$libexec/claude" "$libexec/s.dylib"
-ldid -S"$root/packaging/claude.entitlements" -Cadhoc "$libexec/claude"
-ldid -S"$root/packaging/claude.entitlements" -Cadhoc "$entrypoint"
-ldid -S -Cadhoc "$libexec/s.dylib"
+chmod 0755 "$launcher" "$entrypoint" "$libexec/claude" "$libexec/s.dylib" "$libexec/bin/security"
+# Use 16 KB page-sized SHA-256 ad-hoc signatures via codesign so large Bun AOT
+# binaries stay under iOS TXM's CodeSignature size limit and keep execSegLimit
+# aligned with __TEXT.
+/usr/bin/codesign --force --sign - --pagesize 16384 --entitlements "$root/packaging/claude.entitlements" "$libexec/claude"
+/usr/bin/codesign --force --sign - --pagesize 16384 --entitlements "$root/packaging/claude.entitlements" "$entrypoint"
+/usr/bin/codesign --force --sign - --pagesize 16384 --entitlements "$root/packaging/claude.entitlements" "$libexec/bin/security"
+/usr/bin/codesign --force --sign - --pagesize 16384 "$libexec/s.dylib"
 
 # Inspect the signature that ships, not just its source plist.
-for binary in "$libexec/claude" "$entrypoint"; do
+for binary in "$libexec/claude" "$entrypoint" "$libexec/bin/security"; do
     ldid -e "$binary" >"$staging/claude-signed.plist"
     for entitlement in platform-application com.apple.private.security.no-sandbox \
         com.apple.private.security.storage.AppBundles \
         com.apple.private.security.storage.AppDataContainers \
-        com.apple.private.cs.debugger; do
+        com.apple.private.cs.debugger \
+        com.apple.developer.kernel.extended-virtual-addressing; do
         [[ "$(/usr/libexec/PlistBuddy -c "Print :$entitlement" "$staging/claude-signed.plist")" == true ]] || {
             echo "error: signed Claude is missing entitlement: $entitlement" >&2
             exit 65
@@ -67,6 +73,7 @@ grep -qF "exec $prefix/usr/libexec/claude/claude" "$launcher"
 ! grep -q '@PREFIX@' "$launcher"
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$libexec/claude")
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$entrypoint")
+grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$libexec/bin/security")
 otool -L "$libexec/claude" | grep -q '@executable_path/s.dylib'
 
 installed_size="$(du -sk "$installed" | awk '{print $1}')"

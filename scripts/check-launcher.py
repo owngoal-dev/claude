@@ -62,7 +62,10 @@ def check(template):
                     exported = observed['env']
                     assert exported['PATH'].split(':')[:5] == [
                         str(bootstrap / item) for item in ['usr/local/bin', 'usr/bin', 'bin', 'usr/sbin', 'sbin']]
-                    assert exported['PATH'].endswith(env['PATH'])
+                    if program == 'claude':
+                        assert exported['PATH'].endswith(env['PATH'] + ':' + str(bootstrap / 'usr/libexec/claude/bin'))
+                    else:
+                        assert exported['PATH'].endswith(env['PATH'])
                     if shell == '/bin/zsh':
                         assert exported['SHELL'] == str(bootstrap / 'bin/zsh')
                     elif shell:
