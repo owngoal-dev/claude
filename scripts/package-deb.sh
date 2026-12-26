@@ -39,7 +39,12 @@ chmod 1777 "$installed/var/lib/claude"
 /usr/bin/ditto "$payload/UPSTREAM-SHA256" "$docs/UPSTREAM-SHA256"
 sed -e "1s|^#!/bin/sh$|#!$prefix/bin/sh|" -e "s|@PREFIX@|$prefix|g" \
     "$root/packaging/claude.launcher.sh" >"$launcher"
-chmod 0755 "$launcher" "$entrypoint" "$libexec/claude" "$libexec/s.dylib" "$libexec/bin/security"
+sed -e "s|@PREFIX@|$prefix|g" \
+    "$root/packaging/cleanup-url-handler.sh" >"$libexec/cleanup-url-handler.sh"
+sed -e "s|@PREFIX@|$prefix|g" \
+    "$root/packaging/DEBIAN/postinst" >"$staging/DEBIAN/postinst"
+chmod 0755 "$launcher" "$libexec/cleanup-url-handler.sh" "$staging/DEBIAN/postinst" \
+    "$entrypoint" "$libexec/claude" "$libexec/s.dylib" "$libexec/bin/security"
 # Use 16 KB page-sized SHA-256 ad-hoc signatures via codesign so large Bun AOT
 # binaries stay under iOS TXM's CodeSignature size limit and keep execSegLimit
 # aligned with __TEXT.
@@ -69,8 +74,14 @@ done
 rm -f "$staging/claude-signed.plist"
 
 head -n1 "$launcher" | grep -qxF "#!$prefix/bin/sh"
+head -n1 "$libexec/cleanup-url-handler.sh" | grep -qxF "#!$prefix/bin/sh"
+head -n1 "$staging/DEBIAN/postinst" | grep -qxF "#!$prefix/bin/sh"
 grep -qF "exec $prefix/usr/libexec/claude/claude" "$launcher"
 ! grep -q '@PREFIX@' "$launcher"
+! grep -q '@PREFIX@' "$libexec/cleanup-url-handler.sh"
+! grep -q '@PREFIX@' "$staging/DEBIAN/postinst"
+sh -n "$libexec/cleanup-url-handler.sh"
+sh -n "$staging/DEBIAN/postinst"
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$libexec/claude")
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$entrypoint")
 grep -qE '^ *platform (IOS|2)$' < <(vtool -show-build "$libexec/bin/security")

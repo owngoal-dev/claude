@@ -1,0 +1,8 @@
+#!@PREFIX@/bin/sh
+set -u
+
+_cleanup="@PREFIX@/usr/libexec/claude/cleanup-url-handler.sh"
+if [ -x "$_cleanup" ]; then
+    "$_cleanup" /var/mobile /var/root "${HOME:-}" 2>/dev/null || true
+fi
+exit 0

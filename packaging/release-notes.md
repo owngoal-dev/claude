@@ -13,17 +13,19 @@ Requires iOS @MIN_IOS_MAJOR@ or newer. Run `claude` in a terminal and use `ANTHR
 
 ## Compatibility
 
-- JavaScriptCore JIT is disabled.
+- JavaScriptCore JIT is enabled where the device permits debugger-signed code pages, with automatic interpreter fallback.
 - File-system events are stubbed; settings and external file changes are not hot-reloaded.
-- Worker-backed hooks and cross-thread cancellation are not supported.
-- Self-hosted runner logs use upstream's synchronous-write fallback; a blocked
-  log destination can pause the runner.
 - `claude install`, `claude update`, and automatic updates are disabled; use the package manager.
 - macOS Keychain access is disabled. OAuth credentials, saved API keys and device
   keys use private local files in the current bootstrap's `var/lib/claude/<uid>/`
   directory. RootHide paths are resolved with `jbroot` at launch.
 - Credential directories use mode `0700` and files use `0600`. Files are plaintext;
   existing keychain credentials are not migrated, so authenticate again.
+- Hardcoded `/bin/sh` spawns (such as `statusLine` and hook commands) are
+  redirected to the active bootstrap's physical `bin/sh`.
+- macOS URL handler bundle creation (`~/Applications/Claude Code URL Handler.app`)
+  is disabled on iOS, and previously generated bundles owned by this package are
+  cleaned up automatically on install/launch.
 
 Both signed package layouts pass build validation. RootHide is smoke-tested in
 vphone guests on iOS 26.6.2 and 27.0.1: root/mobile, zsh/fish, version/help,
