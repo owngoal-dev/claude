@@ -36,6 +36,9 @@ let commandOffset = 32;
 let buildVersions = 0;
 let systemLibraries = 0;
 let graphSection = null;
+let aotDataSection = null;
+let aotCodeSection = null;
+let aotTailSection = null;
 for (let i = 0; i < header.readUInt32LE(16); i++) {
   const commandHead = read(8, commandOffset);
   const commandID = commandHead.readUInt32LE(0);
@@ -70,13 +73,59 @@ for (let i = 0; i < header.readUInt32LE(16); i++) {
       const at = 72 + section * 80;
       if (at + 80 > command.length) throw new Error("invalid section table");
       const name = command.subarray(at, at + 16).toString().replace(/\0.*$/, "");
-      if (segment === "__BUN" && name === "__bun") graphSection = command.readUInt32LE(at + 48);
+      const sectionOffset = command.readUInt32LE(at + 48);
+      const sectionSize = Number(command.readBigUInt64LE(at + 40));
+      if (segment === "__BUN" && name === "__bun") graphSection = sectionOffset;
+      if (segment === "__BUN" && name === "__bun_data") aotDataSection = { offset: sectionOffset, size: sectionSize };
+      if (segment === "__BUN_CODE" && name === "__bun_code") aotCodeSection = { offset: sectionOffset, size: sectionSize };
+      if (segment === "__BUN_DATA" && name === "__bun_data") aotTailSection = { offset: sectionOffset, size: sectionSize };
     }
   }
   commandOffset += commandSize;
 }
-if (buildVersions !== 1 || systemLibraries !== 1 || graphSection === null)
-  throw new Error(`unexpected Mach-O layout: build=${buildVersions} system=${systemLibraries} graph=${graphSection}`);
+const isAotLayout = graphSection === null && aotDataSection !== null && aotCodeSection !== null && aotTailSection !== null;
+if (buildVersions !== 1 || systemLibraries !== 1 || (graphSection === null && !isAotLayout))
+  throw new Error(`unexpected Mach-O layout: build=${buildVersions} system=${systemLibraries} graph=${graphSection} aot=${isAotLayout}`);
+
+if (isAotLayout) {
+  if (aotDataSection.offset + aotDataSection.size !== aotCodeSection.offset ||
+      aotCodeSection.offset + aotCodeSection.size !== aotTailSection.offset)
+    throw new Error("non-contiguous Bun AOT segments");
+  const graphLength = Number(read(8, aotDataSection.offset).readBigUInt64LE());
+  const graphStart = aotDataSection.offset + 8;
+  const trailer = Buffer.from("\n---- Bun! ----\n");
+  if (graphStart + graphLength !== aotTailSection.offset + aotTailSection.size)
+    throw new Error("Bun AOT standalone graph length does not match __BUN_DATA end");
+  if (!read(trailer.length, graphStart + graphLength - trailer.length).equals(trailer))
+    throw new Error("bad Bun AOT standalone graph trailer");
+  if (!read(8, aotDataSection.offset + 16384).equals(Buffer.from("BUNAOT01")))
+    throw new Error("unexpected Bun AOT header magic");
+  const offsets = read(32, graphStart + graphLength - trailer.length - 32);
+  const byteCount = Number(offsets.readBigUInt64LE(0));
+  const modulesOffset = offsets.readUInt32LE(8);
+  const modulesLength = offsets.readUInt32LE(12);
+  const recordSize = 52;
+  if (byteCount + 48 !== graphLength || modulesLength % recordSize)
+    throw new Error("unknown Bun AOT standalone graph layout");
+  const moduleCount = modulesLength / recordSize;
+  let aotEntryModules = 0;
+  for (let i = 0; i < moduleCount; i++) {
+    const record = read(recordSize, graphStart + modulesOffset + i * recordSize);
+    const nameOffset = record.readUInt32LE(0);
+    const nameLength = record.readUInt32LE(4);
+    const contentsLength = record.readUInt32LE(12);
+    if (nameOffset + nameLength > byteCount) throw new Error(`module ${i} name exceeds graph`);
+    const name = read(nameLength, graphStart + nameOffset).toString();
+    if (name.endsWith("/cli") || name.endsWith(".js")) {
+      if (contentsLength === 0) aotEntryModules++;
+    }
+  }
+  if (!aotEntryModules) throw new Error("Bun AOT layout has no AOT-compiled entry modules");
+  fs.closeSync(fd);
+  console.log(`patched Bun AOT Mach-O (${moduleCount} graph entries, ${aotEntryModules} AOT modules, ` +
+    `code=${(aotCodeSection.size / (1024 * 1024)).toFixed(1)} MiB)`);
+  process.exit(0);
+}
 
 const graphLength = Number(read(8, graphSection).readBigUInt64LE());
 const graphStart = graphSection + 8;

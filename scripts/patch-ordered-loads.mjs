@@ -29,7 +29,8 @@ if (header.readUInt32LE(0) !== 0xfeedfacf || header.readUInt32LE(4) !== 0x010000
 const commandBytes = header.readUInt32LE(20);
 const commands = read(32, commandBytes);
 
-let segment, code, functionStarts;
+let segment, functionStarts;
+const codeSections = [];
 let firstSectionOffset = Infinity;
 for (let cursor = 0, index = 0; index < header.readUInt32LE(16); index++) {
   const command = commands.readUInt32LE(cursor);
@@ -43,12 +44,12 @@ for (let cursor = 0, index = 0; index < header.readUInt32LE(16); index++) {
       const section = cursor + 72 + 80 * number;
       const offset = commands.readUInt32LE(section + 48);
       if (offset) firstSectionOffset = Math.min(firstSectionOffset, offset);
-      if (name === "__TEXT" && text(commands, section) === "__text") {
-        code = {
+      if ((name === "__TEXT" || name.startsWith("__TEXT.")) && text(commands, section) === "__text") {
+        codeSections.push({
           address: Number(commands.readBigUInt64LE(section + 32)),
           size: Number(commands.readBigUInt64LE(section + 40)),
           offset,
-        };
+        });
       }
     }
   } else if (command === LC_FUNCTION_STARTS) {
@@ -56,7 +57,8 @@ for (let cursor = 0, index = 0; index < header.readUInt32LE(16); index++) {
   }
   cursor += size;
 }
-if (!segment || !code || !functionStarts || segment.fileOffset !== 0) throw new Error("unrecognised Mach-O layout");
+if (!segment || !codeSections.length || !functionStarts || segment.fileOffset !== 0)
+  throw new Error("unrecognised Mach-O layout");
 
 const spaceStart = (32 + commandBytes + HEADER_RESERVE + 3) & ~3;
 const spaceEnd = firstSectionOffset & ~3;
@@ -94,25 +96,31 @@ const functionOf = (address) => {
   return functions[low];
 };
 
-const instructions = read(code.offset, code.size);
 const callers = new Map();
 const loads = [];
-for (let offset = 0; offset + 4 <= instructions.length; offset += 4) {
-  const word = instructions.readUInt32LE(offset);
-  if ((word & 0x7c000000) === 0x14000000) {
-    const displacement = ((word << 6) >> 6) * 4;
-    const target = code.address + offset + displacement;
-    callers.set(target, (callers.get(target) ?? 0) + 1);
-  } else if ((word & 0x3fe00c00) === 0x19400000 && (word & 31) !== 31) {
-    loads.push({ offset, word, displacement: (word << 11) >> 23 });
+const maxEnd = codeSections.reduce((end, section) => Math.max(end, section.offset + section.size), 0);
+for (const section of codeSections) {
+  section.instructions = read(section.offset, section.size);
+  for (let offset = 0; offset + 4 <= section.instructions.length; offset += 4) {
+    const word = section.instructions.readUInt32LE(offset);
+    if ((word & 0x7c000000) === 0x14000000) {
+      const displacement = ((word << 6) >> 6) * 4;
+      const target = section.address + offset + displacement;
+      callers.set(target, (callers.get(target) ?? 0) + 1);
+    } else if ((word & 0x3fe00c00) === 0x19400000 && (word & 31) !== 31) {
+      const site = section.address + offset;
+      if (Math.abs(site - (segment.address + spaceStart)) < BRANCH_REACH - (spaceEnd - spaceStart) - 8) {
+        loads.push({ section, offset, site, word, displacement: (word << 11) >> 23 });
+      }
+    }
   }
 }
 
 for (const load of loads) {
   load.preferred = PREFERRED_DISPLACEMENTS.has(load.displacement);
-  load.callers = callers.get(functionOf(code.address + load.offset)) ?? 0;
+  load.callers = callers.get(functionOf(load.site)) ?? 0;
 }
-loads.sort((a, b) => b.preferred - a.preferred || b.callers - a.callers || a.offset - b.offset);
+loads.sort((a, b) => b.preferred - a.preferred || b.callers - a.callers || a.site - b.site);
 
 const acquire = [0x38bfc000, 0x78bfc000, 0xb8bfc000, 0xf8bfc000];
 const branch = (from, to) => {
@@ -128,20 +136,20 @@ chosen.forEach((load, index) => {
   const target = load.word & 31;
   const base = (load.word >>> 5) & 31;
   const magnitude = Math.abs(load.displacement);
-  const site = code.address + load.offset;
+  const site = load.site;
   const island = segment.address + spaceStart + index * ISLAND_BYTES;
   const adjust = ((load.displacement < 0 ? 0xd1000000 : 0x91000000) | (magnitude << 10) | (base << 5) | target) >>> 0;
   islands.writeUInt32LE(adjust, index * ISLAND_BYTES);
   islands.writeUInt32LE((acquire[load.word >>> 30] | (target << 5) | target) >>> 0, index * ISLAND_BYTES + 4);
   islands.writeUInt32LE(branch(island + 8, site + 4), index * ISLAND_BYTES + 8);
-  instructions.writeUInt32LE(branch(site, island), load.offset);
+  load.section.instructions.writeUInt32LE(branch(site, island), load.offset);
 });
 
 writeSync(file, islands, 0, islands.length, spaceStart);
 for (const load of chosen) {
-  writeSync(file, instructions, load.offset, 4, code.offset + load.offset);
+  writeSync(file, load.section.instructions, load.offset, 4, load.section.offset + load.offset);
 }
-if (fstatSync(file).size < code.offset + code.size) throw new Error("file shrank");
+if (fstatSync(file).size < maxEnd) throw new Error("file shrank");
 closeSync(file);
 console.log(
   `ordered loads: ${chosen.length} of ${loads.length} rewritten for ARMv8.3 ` +

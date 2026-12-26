@@ -15,7 +15,7 @@ class FollowUpstreamTests(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.root = Path(self.scratch.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ("configuration", "scripts", "packaging", "shim", "docs"):
+        for name in ("configuration", "scripts", "packaging", "shim", "tests", "docs"):
             shutil.copytree(source / name, self.root / name)
         for name in ("makefile", "package.json", "package-lock.json"):
             shutil.copy(source / name, self.root)
@@ -31,7 +31,7 @@ class FollowUpstreamTests(unittest.TestCase):
         mock_bin.mkdir()
         commands = {
             "npm": '#!/bin/bash\nprintf "%s\\n" "$TEST_METADATA"\n',
-            "make": '#!/bin/bash\n[[ -f "$2/docs/depiction.json" && -f "$2/package-lock.json" ]] || exit 90\nexit "$TEST_BUILD_EXIT"\n',
+            "make": '#!/bin/bash\n[[ -f "$2/docs/depiction.json" && -f "$2/package-lock.json" && -f "$2/tests/armv84/emulate.c" && -f "$2/tests/armv84/stubs.S" ]] || exit 90\nexit "$TEST_BUILD_EXIT"\n',
         }
         for name, contents in commands.items():
             path = mock_bin / name
