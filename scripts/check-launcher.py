@@ -82,7 +82,6 @@ def check(template):
                         assert exported['DISABLE_AUTOUPDATER'] == '1'
                         assert 'BUN_JSC_useJIT' not in exported
                         assert exported['DISABLE_TWEAKS'] == '1'
-                        assert exported['CLAUDE_IOS_RESTORE_TWEAKS'] == '1'
                         assert exported['CLAUDE_IOS_SH'] == str(bootstrap / 'bin/sh')
                         credentials = bootstrap / 'var/lib/claude' / str(os.getuid())
                         assert exported['CLAUDE_SECURESTORAGE_CONFIG_DIR'] == str(credentials)
@@ -107,8 +106,7 @@ def check(template):
                     assert result.returncode == 127 and not result.stdout and result.stderr
                     cases += 1
             if program == 'claude':
-                # A DISABLE_TWEAKS the user set (any value) is theirs: keep it
-                # and do not ask the shim to remove it.
+                # A DISABLE_TWEAKS the user set (any value) is theirs: keep it.
                 for value in ['0', '']:
                     result = subprocess.run(['/bin/sh', str(launcher), '--version'],
                                             env={'PATH': str(commands) + ':/usr/bin:/bin',
@@ -117,7 +115,6 @@ def check(template):
                     assert result.returncode == 23, result.stderr
                     exported = json.loads(result.stdout)['env']
                     assert exported['DISABLE_TWEAKS'] == value
-                    assert 'CLAUDE_IOS_RESTORE_TWEAKS' not in exported
                     cases += 1
                 for action in ['install', 'update', 'upgrade']:
                     result = subprocess.run(['/bin/sh', str(launcher), action],

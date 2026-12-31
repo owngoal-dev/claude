@@ -13,12 +13,12 @@ export DISABLE_AUTOUPDATER
 # remapped it (shim/execseg.c). Dopamine/RootHide run injected tweak
 # constructors before that; a tweak that hooks or allocates then reaches
 # Bun's interposed allocator, which calls into a not-yet-remapped __TEXT.N
-# page and dies with SIGBUS. Skip tweak injection for this process only:
-# shim/tweaks.c removes the variable again so subprocesses keep their tweaks.
+# page and dies with SIGBUS. Skip tweak injection. Keep it in the environment:
+# Claude re-executes this same binary for built-in tools (embedded
+# ugrep/ripgrep), and those children need it too.
 if [ -z "${DISABLE_TWEAKS+set}" ]; then
     DISABLE_TWEAKS=1
-    CLAUDE_IOS_RESTORE_TWEAKS=1
-    export DISABLE_TWEAKS CLAUDE_IOS_RESTORE_TWEAKS
+    export DISABLE_TWEAKS
 fi
 
 # The payload uses libSystem directly. Export physical bootstrap paths so
