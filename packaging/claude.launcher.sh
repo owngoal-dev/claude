@@ -9,6 +9,18 @@ esac
 DISABLE_AUTOUPDATER=1
 export DISABLE_AUTOUPDATER
 
+# Bun AOT code outside __TEXT only executes after s.dylib's constructor has
+# remapped it (shim/execseg.c). Dopamine/RootHide run injected tweak
+# constructors before that; a tweak that hooks or allocates then reaches
+# Bun's interposed allocator, which calls into a not-yet-remapped __TEXT.N
+# page and dies with SIGBUS. Skip tweak injection for this process only:
+# shim/tweaks.c removes the variable again so subprocesses keep their tweaks.
+if [ -z "${DISABLE_TWEAKS+set}" ]; then
+    DISABLE_TWEAKS=1
+    CLAUDE_IOS_RESTORE_TWEAKS=1
+    export DISABLE_TWEAKS CLAUDE_IOS_RESTORE_TWEAKS
+fi
+
 # The payload uses libSystem directly. Export physical bootstrap paths so
 # subprocess lookup and TLS work outside the parent's RootHide filesystem view.
 _og_prefix="@PREFIX@"

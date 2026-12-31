@@ -26,7 +26,7 @@ sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun clang -target "arm64-apple-ios$MIN_IOS" -isysroot "$sdk" -dynamiclib -O2 \
     "$root/shim/compat.c" "$root/shim/signals.c" "$root/shim/armv84.c" \
     "$root/shim/illegal.c" "$root/shim/execseg.c" "$root/shim/jit.c" \
-    "$root/shim/iospaths.c" \
+    "$root/shim/iospaths.c" "$root/shim/tweaks.c" \
     -framework CoreFoundation \
     -Wl,-install_name,@executable_path/s.dylib \
     -Wl,-compatibility_version,1.0 -Wl,-current_version,1.0 \
